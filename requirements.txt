@@ -1,0 +1,8 @@
+flask>=3.0
+werkzeug>=3.0
+opencv-python-headless>=4.10
+numpy>=1.26
+Pillow>=10.0
+curl_cffi>=0.7
+pymupdf>=1.24
+reportlab>=4.0
