@@ -1,0 +1,10 @@
+﻿__pycache__/
+*.pyc
+dist/
+baseline/
+upstream_v3.7_src/
+BiliTabCapture_cache/
+cookie.txt
+*.log
+.venv/
+docs/images/*.png.tmp
