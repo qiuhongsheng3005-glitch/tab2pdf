@@ -1,0 +1,726 @@
+<!doctype html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>BiliTabCapture</title>
+  <link rel="stylesheet" href="../static/styles.css">
+</head>
+
+<body>
+  <main class="app-shell">
+    <a class="ghost-link" href="/api/jobs" aria-hidden="true" tabindex="-1"></a>
+    <header class="topbar">
+      <div>
+        <h1>BiliTabCapture</h1>
+        <p class="tagline-row">动态谱 PDF 提取器 <span class="version-badge">v{{ app_version }}</span>
+          <button class="info-btn" id="infoButton" type="button" aria-label="关于">i</button>
+          <button class="quit-btn" id="quitButton" type="button" title="关闭后台服务并退出（关掉黑框后只能从这里退出）">退出程序</button>
+          <span class="update-link hidden" id="updateLink">
+            <a href="https://gitee.com/m1ku666/bili-tab-capture/releases" target="_blank" rel="noopener">从Gitee下载新版本</a>
+            <a href="https://github.com/m1ku666/bili-tab-capture/releases" target="_blank" rel="noopener">从GitHub下载新版本</a>
+          </span>
+        </p>
+      </div>
+      <nav class="stepper" aria-label="流程步骤">
+        <ol>
+          <li data-step="1" class="is-active">1 导入</li>
+          <li class="stepper-sep" aria-hidden="true">&gt;</li>
+          <li data-step="2">2 截图</li>
+          <li class="stepper-sep is-scroll-hidden" aria-hidden="true">&gt;</li>
+          <li data-step="3" class="is-scroll-hidden">3 调整</li>
+          <li class="stepper-sep is-scroll-hidden" aria-hidden="true">&gt;</li>
+          <li data-step="4" class="is-scroll-hidden">4 排版</li>
+        </ol>
+      </nav>
+    </header>
+
+    <section class="panel import-panel" id="importPanel" aria-busy="false">
+      <div class="panel-title-row">
+        <h2 class="panel-title">导入</h2>
+        <a class="history-link" id="historyLink" href="javascript:void(0)" role="button" tabindex="0">历史记录</a>
+      </div>
+      <form id="importForm" class="import-form">
+        <div class="import-secondary-row">
+          <label class="field file-field">
+            <span class="file-icon" data-icon="upload" aria-hidden="true"></span>
+            <span class="file-hint">本地视频、图片或 PDF</span>
+            <span class="file-meta">
+              <span class="file-formats">
+                <code>mp4</code>
+                <code>mov</code>
+                <code>webm</code>
+                <code>mkv</code>
+                <code>m4s</code>
+                <code>png</code>
+                <code>jpg</code>
+                <code>webp</code>
+                <code>bmp</code>
+                <code>gif</code>
+                <code>pdf</code>
+              </span>
+              <span class="file-note">可拖入文件或 Ctrl+V 粘贴图片</span>
+            </span>
+            <input id="localFile" name="file" type="file"
+              accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.m4s,image/png,image/jpeg,image/webp,image/bmp,image/gif,application/pdf,.pdf"
+              autocomplete="off">
+          </label>
+        </div>
+        <div class="import-divider"><span>或</span></div>
+        <div class="import-secondary-row">
+          <label class="field">
+            <input id="bvidInput" name="bvid" type="text" placeholder="哔哩哔哩 视频BV号" autocomplete="off">
+          </label>
+          <button class="secondary-button" id="bilibiliLoginButton" type="button">登录高清</button>
+        </div>
+
+        <button class="primary-button import-button" id="importButton" type="submit">导入</button>
+      </form>
+
+      <p class="status-line" id="importStatus"></p>
+      <div class="progress-wrap hidden" id="importProgressWrap">
+        <div class="progress-bar">
+          <div class="progress-fill" id="importProgressFill"></div>
+        </div>
+        <span class="progress-text" id="importProgressText">下载中…</span>
+      </div>
+    </section>
+
+    <section class="panel workspace hidden" id="workspace" aria-busy="false">
+      <h2 class="preview-title">第 2 步 · 选谱型</h2>
+      <div class="type-picker" id="typePicker" role="radiogroup" aria-label="谱型">
+        <label class="type-card" id="typeCardPage">
+          <input type="radio" name="scoreType" value="page" checked autocomplete="off">
+          <span class="type-card-body">
+            <b>翻页谱 <span class="type-hint hidden" id="typeHintPage">检测到翻页谱 · 推荐</span></b>
+            <small>一页一页切换的谱（如教学视频里整屏翻）。框出谱条 → 生成图片 → 逐张检查 → 排版出 PDF。</small>
+          </span>
+        </label>
+        <label class="type-card" id="typeCardScroll">
+          <input type="radio" name="scoreType" value="scroll" autocomplete="off">
+          <span class="type-card-body">
+            <b>滚动谱 <span class="type-hint hidden" id="typeHintScroll">检测到滚动谱 · 推荐</span></b>
+            <small>谱面横向滑动、或原地不动只有高亮在移动。选它直接自动拼接出 PDF，不用截图、不用调整。</small>
+          </span>
+        </label>
+      </div>
+      <p id="previewTimeHint" class="preview-time-hint"></p>
+      <div class="preview-frame" id="previewFrame" aria-busy="false">
+        <img id="previewImage" alt="视频预览">
+        <span class="preview-qn hidden" id="previewQnBadge"></span>
+        <div class="crop-overlay" id="cropOverlay">
+          <div class="shade shade-top" id="shadeTop"></div>
+          <div class="shade shade-bottom" id="shadeBottom"></div>
+          <div class="shade shade-left" id="shadeLeft"></div>
+          <div class="shade shade-right" id="shadeRight"></div>
+          <div class="crop-window" id="cropWindow"></div>
+          <button class="crop-handle crop-top" id="cropTop" type="button" aria-label="移动裁剪上边界"></button>
+          <button class="crop-handle crop-bottom" id="cropBottom" type="button" aria-label="移动裁剪下边界"></button>
+          <button class="crop-handle crop-left" id="cropLeft" type="button" aria-label="移动裁剪左边界"></button>
+          <button class="crop-handle crop-right" id="cropRight" type="button" aria-label="移动裁剪右边界"></button>
+        </div>
+        <div class="preview-loading-overlay hidden" id="previewLoadingOverlay" role="status" aria-live="polite">
+          <span class="spinner" aria-hidden="true"></span>
+          <span id="previewStatus">更新预览中...</span>
+        </div>
+      </div>
+
+      <!-- 滚动谱：一站式生成，不经过截图/调整/排版 -->
+      <div class="scroll-flow hidden" id="scrollFlowBox">
+        <p class="scroll-lead">看下面的画面，把白框拖到谱面所在的位置（乐队谱可以只框吉他的那条谱），再点生成。选「自动识别」则由引擎自己找谱面。</p>
+        <details class="scroll-advanced" id="scrollAdvanced">
+          <summary>谱面定位方式（通常不用动）</summary>
+          <div class="scroll-region-row">
+            <span>谱面位置</span>
+            <select id="scrollRegion" autocomplete="off">
+              <option value="auto" selected>自动识别（推荐）</option>
+              <option value="pick">用上面拖的框</option>
+            </select>
+          </div>
+        </details>
+        <div class="action-row">
+          <button class="primary-button full-width" id="scrollRunButton" type="button">生成滚动谱 PDF</button>
+          <span class="status-line" id="scrollStatus"></span>
+        </div>
+        <div class="progress-wrap hidden" id="scrollProgressWrap">
+          <div class="progress-bar"><div class="progress-fill" id="scrollProgressFill"></div></div>
+          <span class="progress-text" id="scrollProgressText"></span>
+        </div>
+        <div class="scroll-result hidden" id="scrollResult">
+          <div class="scroll-result-summary" id="scrollResultSummary"></div>
+          <button class="secondary-button" id="scrollDownloadButton" type="button">重新下载 PDF</button>
+        </div>
+      </div>
+
+      <div id="pageFlowBox">
+      <div class="auto-match" id="autoMatch" data-state="idle" role="status" aria-live="polite">
+        <span class="am-dot" aria-hidden="true"></span>
+        <span class="am-text" id="amText">拖好谱区就会自动匹配参数，不用手动调</span>
+        <span class="am-count" id="amCount"></span>
+      </div>
+
+      <details class="advanced" id="advancedSettings">
+        <summary>手动调整（通常不用动）</summary>
+        <div class="form-grid advanced-grid">
+          <div class="time-row" id="timeRow">
+            <!-- 视频源：开始/结束时间（分:秒） -->
+            <div class="field time-field" id="startTimeField">
+              <span>开始</span>
+              <div class="time-inputs">
+                <div class="time-part">
+                  <input id="startMinInput" type="number" min="0" step="1" value="0" aria-label="开始分钟"
+                    autocomplete="off">
+                  <span>分</span>
+                </div>
+                <div class="time-part">
+                  <input id="startSecInput" type="number" min="0" max="59" step="1" value="0" aria-label="开始秒"
+                    autocomplete="off">
+                  <span>秒</span>
+                </div>
+              </div>
+            </div>
+            <!-- PDF 源：开始/结束页数 -->
+            <div class="field time-field" id="startPageField" hidden>
+              <span>开始页</span>
+              <div class="time-inputs">
+                <div class="time-part">
+                  <input id="startPageInput" type="number" min="1" step="1" value="1" aria-label="开始页数"
+                    autocomplete="off">
+                  <span>页</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="timeline" id="timeline" aria-label="选择开始和结束时间">
+              <div class="timeline-track" id="timelineTrack">
+                <div class="timeline-progress" id="timelineProgress"></div>
+              </div>
+              <button class="timeline-handle timeline-handle-start" id="timelineStartHandle" type="button"
+                aria-label="开始时间"></button>
+              <button class="timeline-handle timeline-handle-end" id="timelineEndHandle" type="button"
+                aria-label="结束时间"></button>
+              <span class="timeline-label timeline-label-start" id="timelineStartLabel">00:00</span>
+              <span class="timeline-label timeline-label-end" id="timelineEndLabel"></span>
+            </div>
+
+            <div class="field time-field" id="endTimeField">
+              <span>结束</span>
+              <div class="time-inputs">
+                <div class="time-part">
+                  <input id="endMinInput" type="number" min="0" step="1" aria-label="结束分钟" autocomplete="off">
+                  <span>分</span>
+                </div>
+                <div class="time-part">
+                  <input id="endSecInput" type="number" min="0" max="59" step="1" aria-label="结束秒" autocomplete="off">
+                  <span>秒</span>
+                </div>
+              </div>
+            </div>
+            <div class="field time-field" id="endPageField" hidden>
+              <span>结束页</span>
+              <div class="time-inputs">
+                <div class="time-part">
+                  <input id="endPageInput" type="number" min="1" step="1" value="1" aria-label="结束页数"
+                    autocomplete="off">
+                  <span>页</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <label class="field" id="pdfDpiField" hidden>
+            <span>PDF 清晰度 <span class="help-tip" data-tip="PDF 每页渲染成图片的分辨率（DPI）。数值越大谱面越清晰，但生成更慢、文件更大。默认 200。" tabindex="0"
+                role="button" aria-label="PDF 清晰度说明">?</span></span>
+            <input id="pdfDpi" type="number" min="50" max="600" step="10" value="200" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>采样间隔 <span class="help-tip" data-tip="每隔多少秒截一帧画面。数值越小越不容易漏小节，但截图更多、处理更慢。" tabindex="0" role="button"
+                aria-label="采样间隔说明">?</span></span>
+            <input id="sampleEvery" type="number" min="0.5" step="0.5" value="2" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>差异阈值 <span class="help-tip" data-tip="判定两帧是否同一画面的差异比例上限。超过该比例视为新画面保留，越低越敏感、截图越多。" tabindex="0"
+                role="button" aria-label="差异阈值说明">?</span></span>
+            <input id="diffThreshold" type="number" min="0" max="1" step="0.001" value="0.010" autocomplete="off">
+          </label>
+          <label class="checkbox-field keep-all-field">
+            <input id="keepAllFrames" type="checkbox" autocomplete="off">
+            <span>
+              保留全部帧 <span class="help-tip" data-tip="勾选后不按差异去重，每隔采样间隔截到的每一帧都保留。适合底部细条缓慢滚动、音符稀疏的谱（如 THE FIRST TAKE 风格），避免被误判为重复而漏截。" tabindex="0" role="button"
+                aria-label="保留全部帧说明">?</span>
+            </span>
+          </label>
+          <label class="field">
+            <span>条带半宽 <span class="help-tip" data-tip="播放头竖条左右各忽略的像素宽度。用于去掉移动的播放头，避免干扰去重。" tabindex="0" role="button"
+                aria-label="条带半宽说明">?</span></span>
+            <input id="bandHalfWidth" type="number" min="1" step="1" value="90" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>比较窗口 <span class="help-tip" data-tip="与最近几张已保留截图比较来判重。窗口越大越能识别缓慢变化的画面，但更慢。" tabindex="0" role="button"
+                aria-label="比较窗口说明">?</span></span>
+            <input id="compareWindow" type="number" min="1" step="1" value="1" autocomplete="off">
+          </label>
+        </div>
+      </details>
+
+      <div class="action-row">
+        <button class="primary-button full-width" id="generateButton" type="button">生成图片</button>
+        <span class="status-line" id="extractStatus"></span>
+      </div>
+
+      <div class="warn-line hidden" id="extractWarn"></div>
+
+      <div class="progress-wrap hidden" id="extractProgressWrap">
+        <div class="progress-bar">
+          <div class="progress-fill" id="extractProgressFill"></div>
+        </div>
+        <span class="progress-text" id="extractProgressText"></span>
+      </div>
+      </div><!-- /pageFlowBox -->
+    </section>
+
+    <section class="panel adjust-panel hidden" id="adjustPanel" aria-busy="false">
+      <h2 class="panel-title">检查截图</h2>
+      <p class="panel-sub">看看有没有拍糊、缺漏或多余的图；不需要的可以点眼睛隐藏。</p>
+      <div class="action-row">
+        <button class="primary-button full-width" id="toLayoutButton" type="button">开始排版</button>
+      </div>
+
+      <div class="auto-detect-row is-retired">
+        <button class="secondary-button auto-detect-btn" id="autoCropButton" type="button">
+          <span class="auto-detect-label">自动裁剪</span> <span class="help-tip help-tip-inline" data-tip="裁剪可去除相邻截图中重复的小节"
+            aria-label="自动裁剪说明">?</span>
+        </button>
+        <button class="secondary-button auto-detect-btn" id="autoMeasureButton" type="button">
+          <span class="auto-detect-label">自动小节</span> <span class="help-tip help-tip-inline" data-tip="小节线用于在排版时放大图片"
+            aria-label="自动小节说明">?</span>
+        </button>
+        <button class="secondary-button auto-detect-btn" id="analyzeDupButton" type="button">
+          <span class="auto-detect-label">查重复</span> <span class="help-tip help-tip-inline" data-tip="只分析、不删任何截图。给出「无重复 / 少量重复 / 大量重复」分级，并列出每张图和谁重复、相似度多少；「存疑」是像但不完全一样的，需要你人眼确认。方便你手动隐藏重复的截图。"
+            aria-label="查重复说明">?</span>
+        </button>
+      </div>
+      <div class="dup-analysis hidden" id="dupAnalysis" aria-live="polite"></div>
+
+      <div class="merge-row is-retired">
+        <button class="secondary-button auto-detect-btn" id="mergeButton" type="button">
+          <span class="auto-detect-label">合并成长谱</span>
+          <span class="help-tip help-tip-inline"
+            data-tip="把所有截图拼成一条连续长谱再切小节：一个小节不会再被劈成两张，排版也齐。导出时会自动执行。"
+            aria-label="合并成长谱说明">?</span>
+        </button>
+        <span class="status-line" id="mergeStatus"></span>
+      </div>
+
+      <div class="merged-panel hidden" id="mergedPanel">
+        <div class="merged-head">
+          <span class="merged-title">合成谱面</span>
+          <span class="merged-stats" id="mergedStats"></span>
+        </div>
+        <div class="merged-scroll" id="mergedScroll">
+          <div class="merged-inner" id="mergedInner">
+            <img id="mergedImg" alt="合成后的连续谱面">
+            <div class="merged-lines" id="mergedLines"></div>
+          </div>
+        </div>
+        <p class="merged-note">导出的 PDF 就是这张谱按上面的编号切成的小节，每行 4 个。
+          点编号可把左右两小节并成一节（识别错时用）。</p>
+      </div>
+
+      <details class="advanced clean-details is-retired" id="cleanDetails">
+        <summary>点此去色：提升小节线识别准确度</summary>
+        <div class="form-grid advanced-grid">
+          <label class="field">
+            <span>颜色容差</span>
+            <div class="slider-field">
+              <input id="tolerance" type="range" min="5" max="500" step="1" value="300" autocomplete="off">
+              <input id="toleranceNum" type="number" min="5" max="500" step="1" value="300" autocomplete="off">
+            </div>
+          </label>
+          <label class="field">
+            <span>平滑过渡</span>
+            <div class="slider-field">
+              <input id="softness" type="range" min="1" max="200" step="1" value="90" autocomplete="off">
+              <input id="softnessNum" type="number" min="1" max="200" step="1" value="90" autocomplete="off">
+            </div>
+          </label>
+        </div>
+        <p class="clean-note">后续仍可显示去色前原图</p>
+      </details>
+
+      <!-- <details class="advanced" id="autoDetectSettings">
+          <summary>高级设置</summary>
+          <div class="form-grid advanced-grid">
+            <label class="field">
+              <span>水平线检测系数 <span class="help-tip" data-tip="识别谱表横线的灵敏度阈值（0~1）。数值越小越容易把浅色行或噪点当成谱线，识别出的横线越多；数值越大越严格，可能漏掉较淡的谱线。谱线淡、识别不出小节时可调小。" tabindex="0" role="button" aria-label="水平线检测系数说明">?</span></span>
+              <input id="coeffHorizontal" type="number" min="0.1" max="1" step="0.05" value="0.7" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>拼接比对缩放宽度 <span class="help-tip" data-tip="比对重叠区域的宽度。数值越大比对越精细、越准确，但更慢；重叠对不准时可适当调大。" tabindex="0" role="button" aria-label="拼接比对缩放宽度说明">?</span></span>
+              <input id="stitchMaxWidth" type="number" min="100" step="50" value="600" autocomplete="off">
+            </label>
+            <label class="field">
+              <span>竖直线检测系数 <span class="help-tip" data-tip="数值越小越容易把音符符干等误判成小节线，小节线越多；数值越大越严格，可能漏掉较淡的小节线。小节线漏检时调小、误检时调大。" tabindex="0" role="button" aria-label="竖直线检测系数说明">?</span></span>
+              <input id="coeffVertical" type="number" min="0.1" max="1" step="0.05" value="0.8" autocomplete="off">
+            </label>
+          </div>
+        </details> -->
+
+      <span class="status-line adjust-status" id="adjustStatus"></span>
+      <label class="show-hidden-toggle">
+        <input id="showHiddenCheckbox" type="checkbox" checked autocomplete="off">
+        <span>显示已隐藏的图片</span>
+      </label>
+      <div class="card-list" id="cardList"></div>
+    </section>
+
+    <section class="panel layout-panel hidden" id="layoutPanel" aria-busy="false">
+      <h2 class="panel-title">排版</h2>
+      <div class="form-grid layout-form">
+        <label class="field field-wide">
+          <span>标题及作者信息</span>
+          <textarea id="titleArea" rows="3" autocomplete="off"></textarea>
+        </label>
+        <label class="field">
+          <span>图片缩放</span>
+          <div class="slider-field">
+            <input id="scaleSlider" type="range" min="0.5" max="3" step="0.05" value="1" autocomplete="off">
+            <input id="scaleInput" type="number" min="0.5" max="3" step="0.05" value="1" autocomplete="off">
+          </div>
+        </label>
+        <label class="field">
+          <span>页边距</span>
+          <div class="slider-field">
+            <input id="marginSlider" type="range" min="0" max="200" step="1" value="40" autocomplete="off">
+            <input id="pageMargin" type="number" min="0" step="1" value="40" autocomplete="off">
+          </div>
+        </label>
+        <label class="field">
+          <span>行间距</span>
+          <div class="slider-field">
+            <input id="spacingSlider" type="range" min="0" max="120" step="1" value="25" autocomplete="off">
+            <input id="imageSpacing" type="number" min="0" step="1" value="25" autocomplete="off">
+          </div>
+        </label>
+        <label class="field is-retired">
+          <span>标题间距</span>
+          <div class="slider-field">
+            <input id="titleSpacingSlider" type="range" min="40" max="200" step="1" value="130" autocomplete="off">
+            <input id="titleSpacing" type="number" min="40" step="1" value="130" autocomplete="off">
+          </div>
+        </label>
+        <label class="field is-retired">
+          <span>背景颜色</span>
+          <div class="color-inputs">
+            <input id="bgColorHex" type="text" value="#ffffff" maxlength="7" spellcheck="false" autocomplete="off">
+            <button class="eyedropper-btn" id="bgColorEyedrop" type="button" title="从画面取色"
+              aria-label="从画面取背景颜色"></button>
+            <input id="bgColor" type="color" value="#ffffff" autocomplete="off">
+          </div>
+        </label>
+        <label class="field is-retired">
+          <span>文字颜色</span>
+          <div class="color-inputs">
+            <input id="textColorHex" type="text" value="#000000" maxlength="7" spellcheck="false" autocomplete="off">
+            <button class="eyedropper-btn" id="textColorEyedrop" type="button" title="从画面取色"
+              aria-label="从画面取文字颜色"></button>
+            <input id="textColor" type="color" value="#000000" autocomplete="off">
+          </div>
+        </label>
+      </div>
+
+      <div class="layout-toolbar">
+        <div class="seg-group" role="radiogroup" aria-label="纸张方向">
+          <label class="seg-btn" title="竖向纸张"><input type="radio" name="orientation" value="portrait" checked
+              autocomplete="off"><span class="seg-icon" data-icon="portrait"></span></label>
+          <label class="seg-btn" title="横向纸张"><input type="radio" name="orientation" value="landscape"
+              autocomplete="off"><span class="seg-icon" data-icon="landscape"></span></label>
+        </div>
+        <div class="seg-group is-retired" role="radiogroup" aria-label="水平对齐">
+          <label class="seg-btn" title="水平靠左"><input type="radio" name="align" value="left" autocomplete="off"><span
+              class="seg-icon" data-icon="align-left"></span></label>
+          <label class="seg-btn" title="水平居中"><input type="radio" name="align" value="center" checked
+              autocomplete="off"><span class="seg-icon" data-icon="align-center"></span></label>
+          <label class="seg-btn" title="水平靠右"><input type="radio" name="align" value="right" autocomplete="off"><span
+              class="seg-icon" data-icon="align-right"></span></label>
+        </div>
+        <div class="seg-group is-retired" role="radiogroup" aria-label="竖直对齐">
+          <label class="seg-btn" title="竖直靠上"><input type="radio" name="valign" value="top" checked
+              autocomplete="off"><span class="seg-icon" data-icon="align-top"></span></label>
+          <label class="seg-btn" title="竖直居中"><input type="radio" name="valign" value="center" autocomplete="off"><span
+              class="seg-icon" data-icon="align-middle"></span></label>
+          <label class="seg-btn" title="竖直靠下"><input type="radio" name="valign" value="bottom" autocomplete="off"><span
+              class="seg-icon" data-icon="align-bottom"></span></label>
+        </div>
+        <div class="seg-group is-retired" role="radiogroup" aria-label="预览列数">
+          <label class="seg-btn" title="单列预览"><input type="radio" name="previewCols" value="1" checked
+              autocomplete="off"><span class="seg-icon" data-icon="columns-1"></span></label>
+          <label class="seg-btn" title="双列预览"><input type="radio" name="previewCols" value="2" autocomplete="off"><span
+              class="seg-icon" data-icon="columns-2"></span></label>
+        </div>
+        <div class="seg-group is-retired">
+          <label class="seg-btn" title="图像反色"><input id="invertInput" type="checkbox" autocomplete="off"><span
+              class="seg-icon" data-icon="contrast"></span></label>
+        </div>
+        <div class="seg-group is-retired">
+          <label class="seg-btn recolor-btn" title="去除彩色背景"><input id="recolorInput" type="checkbox"
+              autocomplete="off"><span class="seg-icon" data-icon="droplet-off"></span></label>
+        </div>
+        <span class="recolor-hint is-retired" id="recolorHint">去色效果请到上一步调整</span>
+      </div>
+
+      <div class="dedupe-row">
+        <label class="checkbox-field">
+          <input id="dedupeMeasures" type="checkbox" checked autocomplete="off">
+          <span>
+            消除重复小节 <span class="help-tip" data-tip="导出前把「一模一样的小节」只保留一份。视频教学常把同一段反复示范，不消除就会同一段谱印好几遍。如果谱面还在横向滚动，请回到第 2 步改选「滚动谱」，那里才是滚动谱的正确处理方式。" tabindex="0"
+              role="button" aria-label="消除重复小节说明">?</span>
+          </span>
+        </label>
+        <label class="field dedupe-tier-field">
+          <span>力度 <span class="help-tip" data-tip="松：只删几乎完全一样的，残留重复最多但不误删。推荐：平衡。严格：删得最狠，真实重复段落也可能被合并。选「自动」会按这批截图的实际情况推荐（判据显示在下方结果里）。" tabindex="0"
+              role="button" aria-label="去重力度说明">?</span></span>
+          <select id="dedupeTier" autocomplete="off">
+            <option value="auto" selected>自动（推荐）</option>
+            <option value="loose">松（几乎不误删）</option>
+            <option value="balanced">推荐（平衡）</option>
+            <option value="strict">严格（删得最狠）</option>
+          </select>
+        </label>
+        <label class="checkbox-field is-retired">
+          <input id="dropNonTab" type="checkbox" autocomplete="off">
+          <span>
+            去掉非谱画面 <span class="help-tip" data-tip="默认关。裁剪区域自己框好就不会有实拍画面；这个判据一旦误判会把正常内容整批删掉，风险高，需要时才开。" tabindex="0"
+              role="button" aria-label="去掉非谱画面说明">?</span>
+          </span>
+        </label>
+        <span class="dedupe-report" id="dedupeReport"></span>
+      </div>
+
+      <div class="stack-actions">
+        <div class="button-row">
+          <button class="primary-button" id="downloadPdfButton" type="button">下载PDF</button>
+          <button class="secondary-button is-retired" id="downloadLongButton" type="button">下载长图</button>
+        </div>
+        <details class="psz-block psz-collapsed">
+          <summary>更多导出：PSZ（PDF Score 伴奏用）</summary>
+          <button class="secondary-button" id="downloadPszButton" type="button">下载PSZ</button>
+          <p class="psz-hint">PSZ文件可导入 <a href="https://pdf-score.netlify.app" target="_blank"
+              rel="noopener">PDF Score</a> 中，支持自动翻页、伴奏、点击小节跳转、倍速播放、节拍器</p>
+        </details>
+        <span class="status-line" id="layoutStatus"></span>
+      </div>
+      <div class="progress-wrap hidden" id="generateProgressWrap">
+        <div class="progress-bar">
+          <div class="progress-fill" id="progressFill"></div>
+        </div>
+        <span class="progress-text" id="progressText">正在生成…</span>
+      </div>
+
+      <div class="page-list" id="pageList"></div>
+    </section>
+  </main>
+
+  <div class="modal-overlay hidden" id="insertModal" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="insertModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="insertModalTitle">在下方插入图片</span>
+        <button class="modal-close" id="insertModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <label class="file-field modal-file" id="insertFileField">
+          <span class="file-icon" data-icon="upload" aria-hidden="true"></span>
+          <span class="file-hint">本地图片</span>
+          <span class="file-meta">
+            <span class="file-formats">
+              <code>png</code>
+              <code>jpg</code>
+              <code>webp</code>
+              <code>bmp</code>
+              <code>gif</code>
+            </span>
+            <span class="file-note">可拖入，Ctrl+V，可多选</span>
+          </span>
+          <input id="insertFileInput" type="file" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" multiple
+            autocomplete="off">
+        </label>
+        <div class="import-divider" id="insertDivider"><span>或</span></div>
+        <div class="modal-actions">
+          <button class="primary-button" id="insertVideoButton" type="button">从原视频插入</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="noteColorModal" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="noteColorModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="noteColorModalTitle">选取音符颜色</span>
+        <button class="modal-close" id="noteColorModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="note-color-sample">
+          <img id="noteColorSampleImage" alt="第一张截图" draggable="false">
+        </div>
+        <label class="field">
+          <span>画面中的音符颜色</span>
+          <div class="color-inputs">
+            <input id="noteColorHex" type="text" value="#000000" maxlength="7" spellcheck="false" autocomplete="off">
+            <button class="eyedropper-btn" id="noteColorEyedrop" type="button" title="从画面取色"
+              aria-label="从画面取音符颜色"></button>
+            <input id="noteColor" type="color" value="#000000" autocomplete="off">
+          </div>
+        </label>
+        <div class="modal-actions modal-actions-row">
+          <button class="primary-button" id="noteColorConfirm" type="button">确定</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="loginModal" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="loginModalTitle">登录哔哩哔哩</span>
+        <button class="modal-close" id="loginModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body login-modal-body">
+        <img id="loginQrImage" alt="登录二维码">
+        <span class="status-line" id="loginStatus"></span>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="historyModal" role="presentation">
+    <div class="modal-card history-modal" role="dialog" aria-modal="true" aria-labelledby="historyModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="historyModalTitle">历史记录</span>
+        <button class="modal-close" id="historyModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body history-body">
+        <div class="history-control-row">
+          <input id="historySearch" type="search" placeholder="搜索标题 / BV号" autocomplete="off">
+          <select id="historySort" aria-label="排序" autocomplete="off">
+            <option value="time-desc">时间从近到远</option>
+            <option value="time-asc">时间从远到近</option>
+            <option value="size-desc">占用从大到小</option>
+            <option value="size-asc">占用从小到大</option>
+          </select>
+        </div>
+        <div class="history-control-row grid-2-5">
+          <button type="button" class="secondary-button history-action-btn" id="historyToggleAll">全选</button>
+          <button type="button" class="danger-button history-action-btn" id="historyDeleteSelected">删除选中项</button>
+        </div>
+        <div class="history-list" id="historyList"></div>
+        <button class="back-to-top history-back-top" id="historyBackTop" type="button" aria-label="回到顶部">↑</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="cacheModal" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="cacheModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="cacheModalTitle">已导入过的内容</span>
+        <button class="modal-close" id="cacheModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p id="cacheModalDesc">是否恢复上次进度？</p>
+        <div class="modal-actions modal-actions-row">
+          <button class="primary-button" id="cacheModalRestore" type="button">恢复进度</button>
+          <button class="secondary-button" id="cacheModalClear" type="button">从新开始</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="infoModal" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="infoModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="infoModalTitle">关于 BiliTabCapture v{{ app_version }}</span>
+        <button class="modal-close" id="infoModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body about-body">
+        <p class="about-row"><span class="about-label">介绍视频</span><a href="https://www.bilibili.com/video/BV1KXgP6SEZ4" target="_blank" rel="noopener">BV1KXgP6SEZ4</a></p>
+        <p class="about-row"><span class="about-label">版本记录</span><span>
+          <a href="https://gitee.com/m1ku666/bili-tab-capture/releases" target="_blank" rel="noopener">Gitee</a>
+          或
+          <a href="https://github.com/m1ku666/bili-tab-capture/releases" target="_blank" rel="noopener">GitHub</a>
+        </span></p>
+        <p class="about-row"><span class="about-label">漏洞反馈</span><span><a href="https://space.bilibili.com/315868199" target="_blank" rel="noopener">B站私信</a>  或  <a id="copyEmailLink" href="mailto:m1ku666@foxmail.com">复制邮箱</a></span></p>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal-overlay hidden" id="updateModal" role="presentation">
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="updateModalTitle">
+      <div class="modal-header">
+        <span class="modal-title" id="updateModalTitle">发现新版本</span>
+        <button class="modal-close" id="updateModalClose" type="button" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="update-log" id="updateLog"></div>
+        <div class="upd-download-row">
+          <a class="primary-button" id="updateDownloadBtn" href="https://gitee.com/m1ku666/bili-tab-capture/releases" target="_blank" rel="noopener">从Gitee下载</a>
+          <a class="primary-button" href="https://github.com/m1ku666/bili-tab-capture/releases" target="_blank" rel="noopener">从GitHub下载</a>
+        </div>
+        <div class="upd-skip-row">
+          <button class="secondary-button" id="updateSkipBtn" type="button">跳过此版本</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <button class="back-to-top" id="backToTop" type="button" aria-label="回到顶部">↑</button>
+
+  <script src="/static/app.js"></script>
+
+  <!-- 自动匹配：状态条 + 「手动调整」折叠面板样式 -->
+  <style>
+    .auto-match {
+      display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+      margin: 10px 0 12px; padding: 9px 12px; border-radius: 10px;
+      font-size: 13px; line-height: 1.6;
+      background: #f4f7f5; border: 1px solid #e2e8e5; color: #3a4742;
+    }
+    .auto-match[data-state="running"] { background: #f2f6fb; border-color: #d8e4f0; color: #33506e; }
+    .auto-match[data-state="done"]    { background: #f1f8f3; border-color: #d3e8da; color: #1d5c3c; }
+    .auto-match[data-state="warn"]    { background: #fff8e8; border-color: #f0dcae; color: #7a5a16; }
+    .am-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 auto; background: #b7c2bd; }
+    .auto-match[data-state="running"] .am-dot { background: #3d7fc4; animation: amPulse 1s ease-in-out infinite; }
+    .auto-match[data-state="done"] .am-dot { background: #2f9e5f; }
+    .auto-match[data-state="warn"] .am-dot { background: #d69a1f; }
+    @keyframes amPulse { 0%%,100%% { opacity: .35 } 50%% { opacity: 1 } }
+    .am-text { flex: 1 1 auto; }
+    .am-text b { color: #14603f; }
+    .am-count { color: #5a6b63; font-variant-numeric: tabular-nums; }
+    /* exe 去掉黑框后，关窗口不再等于关服务，这里给一个显式出口 */
+    .quit-btn {
+      margin-left: 8px; padding: 3px 10px; border-radius: 999px; cursor: pointer;
+      font-size: 12px; line-height: 1.6; color: #6b4a45;
+      background: #fbf3f1; border: 1px solid #eddcd7;
+    }
+    .quit-btn:hover { background: #f6e6e2; color: #8d3a2c; }
+    .quit-btn[disabled] { opacity: .55; cursor: default; }
+  </style>
+
+  <!-- v3.9 退出程序：GUI 模式没有控制台，必须留这个口 -->
+  <script>
+  (function () {
+    const btn = document.getElementById("quitButton");
+    if (!btn) return;
+    btn.addEventListener("click", async function () {
+      const busy = document.querySelector("#generateButton[disabled]");
+      if (busy && !confirm("还有任务在进行，退出会中断它。确定退出？")) return;
+      btn.disabled = true;
+      btn.textContent = "正在退出…";
+      try {
+        await fetch("/api/quit", { method: "POST" });
+      } catch (e) { /* 进程死了连接就断，属正常 */ }
+      btn.textContent = "已退出";
+      document.title = "已退出 · 可以关闭此页";
+    });
+  })();
+  </script>
+</body>
+
+</html>
